@@ -2,3 +2,6 @@ GROQ_API_KEY=
 SESSION_HMAC_SECRET=
 IP_HASH_SECRET=
 GEMINI_API_KEY=
+
+# Fictional fixture for local development only. Never commit the actual brief.
+AKI_PUBLIC_BRIEF='{"facts":[{"topic":"Example","summary":"A fictional portfolio example."}]}'

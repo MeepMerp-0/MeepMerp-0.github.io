@@ -31,7 +31,7 @@ public/demos/   standalone demo pages, with no network requests
 scripts/        verify-scroll-preview.mjs, a headless Chrome smoke suite
 ```
 
-To edit the content, change the files in `src/data/`. Aki's knowledge comes from `portfolioData.js` and `worker/src/experience.js`.
+To edit the content, change the files in `src/data/`. The website and quick answers still use public page copy. AI chat reads its approved brief from the Worker-only `AKI_PUBLIC_BRIEF` secret. Do not put real brief content in Git, Vite variables, or a public preview. See [Aki brief setup](worker/BRIEF.md).
 
 ## How the motion works
 

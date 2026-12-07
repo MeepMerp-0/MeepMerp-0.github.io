@@ -8,8 +8,7 @@ import { readConfig } from '../src/config.js';
 import { signReply, signatureOk, REPLY_MAX_AGE_MS } from '../src/history.js';
 import { createLimiter, memoryStore, OPS } from '../src/limiter.js';
 import { EEA_UK_CH, AI_BLOCKED } from '../src/regions.js';
-import { GROQ_PACK } from '../src/knowledge.js';
-import { PROJECTS } from '../../src/data/portfolioData.js';
+import { FACTS, FIXTURE_BRIEF } from './brief-fixture.js';
 
 const CV = AKI_CONSENT_VERSION;
 
@@ -17,6 +16,7 @@ const T0 = Date.UTC(2026, 9, 16, 19, 0, 0);
 const ORIGIN = 'https://meepmerp-0.github.io';
 const SECRET = 's3cret';
 const BASE_ENV = {
+  AKI_PUBLIC_BRIEF: FIXTURE_BRIEF,
   GROQ_API_KEY: 'gk', SESSION_HMAC_SECRET: SECRET, IP_HASH_SECRET: 'ipsecret', TURNSTILE_SECRET: 'ts', GROQ_MODEL: 'm',
   ALLOWED_ORIGINS: `${ORIGIN},http://localhost:8888`, TURNSTILE_HOSTNAMES: 'meepmerp-0.github.io', TURNSTILE_ACTIONS: 'aki_session',
   SITE_DAILY_CAP: '60', GROQ_SITE_PER_MIN: '2', GROQ_MAX_COMPLETION_TOKENS: '600', MAX_QUEUE_WAIT: '25', MAX_QUEUE_DEPTH: '4',
@@ -751,27 +751,37 @@ test('reusing a finished turnId gives 409 turn_reused', async () => {
   assert.equal(app.groqCalls().length, 1);
 });
 
-test('the Groq pack fits the 9,000-character CV budget and private projects expose only their label', () => {
-  assert.ok(GROQ_PACK.length <= 9000);
-  const pack = JSON.parse(GROQ_PACK);
-  for (const p of PROJECTS.filter((x) => x.privateLabel)) {
-    const entry = pack.projects.find((x) => x.title === p.privateLabel);
-    assert.deepEqual(Object.keys(entry).sort(), ['note', 'title']);
-  }
+test('pre-cutover signed history is ignored and fresh history works with the same session', async () => {
+  const app = makeApp();
+  await app.session();
+  app.groq = () => ok200('Fictional fresh reply');
+  const ts = T0;
+  const priorQuestion = 'Old fictional question';
+  const priorReply = 'Fictional old brief marker';
+  const legacySig = hmac64(SECRET, `aki-reply-v2\n${JSON.stringify([app.mid, '', ts, priorQuestion, priorReply])}`);
+  const legacy = [{ role: 'user', content: priorQuestion }, { role: 'assistant', content: priorReply, sig: legacySig, ts }];
+  const first = await app.chat({ history: legacy });
+  assert.equal(first.json.type, 'ai');
+  assert.deepEqual(app.history(), []);
+  app.tick();
+  await app.chat({ history: [...legacy, { role: 'user', content: 'hi' },
+    { role: 'assistant', content: first.json.reply, sig: first.json.sig, ts: first.json.ts }] });
+  assert.deepEqual(app.history(), [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Fictional fresh reply' }]);
 });
 
-test('Aki has all five CV roles, including freelance achievements and Pointwest', () => {
-    const { experience } = JSON.parse(GROQ_PACK);
-    assert.deepEqual(experience.map(({ company, role, period }) => [company, role, period]), [
-        ['INNERCIRCLE°', 'Lead AI & Full-Stack Engineer', 'May 2026 – Present'],
-        ['Freelance', 'Full-Stack Developer', 'February 2026 – Present'],
-        ['CliqueHA Information Services OPC', 'Software Developer Intern', 'February 2026 – May 2026'],
-        ['JsquarEd Co. Ltd.', 'Desktop Application Developer', 'July 2024 – August 2025'],
-        ['Pointwest Technologies', 'Associate Software Engineer', 'April 2019 – December 2021'],
-    ]);
-    assert.match(experience[1].highlights.join(' '), /FuturoHub.*80 KB.*25 unit and end-to-end/s);
-    assert.match(experience[2].highlights.join(' '), /25%.*15%/);
-    assert.match(experience[4].highlights.join(' '), /Selenium.*two-month engineering bootcamp/s);
+test('an absent or invalid brief keeps AI chat closed without a provider or limiter call', async () => {
+  for (const brief of [undefined, '', 'not json', '{"facts":[]}',
+    JSON.stringify({ facts: FACTS, excluded: 'test-only excluded marker' })]) {
+    const app = makeApp();
+    await app.session();
+    app.fetchCalls.length = 0;
+    app.limiterCalls.length = 0;
+    const result = await app.chat({}, { env: { ...BASE_ENV, AKI_PUBLIC_BRIEF: brief } });
+    assert.equal(result.json.type, 'provider_unavailable');
+    assert.equal(result.json.reason, 'misconfigured');
+    assert.equal(app.fetchCalls.length, 0);
+    assert.equal(app.limiterCalls.length, 0);
+  }
 });
 
 // --- Terms gate (addendum §2) ---

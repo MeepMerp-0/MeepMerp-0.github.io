@@ -13,28 +13,19 @@
  */
 
 import { nextPacificMidnight } from '../time.js';
-import { GEMINI_SYSTEM_PROMPT, matchesContactPattern } from '../knowledge.js';
+import { matchesContactPattern } from '../knowledge.js';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const GOOGLE_TIMEOUT_MS = 12_000;
-const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
-// ponytail: regex heuristic; over-drops (e.g. "2019-2023") and misses numbers written in words. See plan B3 step 6.
-// Any script's digits, and slash or Unicode dashes as separators.
-const PHONE_RE = /\+?\p{Nd}(?:[\s()./‐-―-]*\p{Nd}){6,}/u;
 // A dead or revoked key gets 400 from Google, not 401/403.
 const KEY_FAULTS = ['API_KEY_INVALID', 'API_KEY_EXPIRED'];
 const BLOCKED_FINISH = ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'];
-
-const hasContact = (text) => {
-  const t = text.normalize('NFKC');
-  return matchesContactPattern(t) || EMAIL_RE.test(t) || PHONE_RE.test(t);
-};
 
 export function filterHistory(history) {
   const out = [];
   for (let i = 0; i + 1 < history.length; i += 2) {
     const [q, a] = [history[i], history[i + 1]];
-    if (!hasContact(q.content) && !hasContact(a.content)) out.push(q, a);
+    if (!matchesContactPattern(q.content) && !matchesContactPattern(a.content)) out.push(q, a);
   }
   return out;
 }
@@ -73,14 +64,14 @@ export class Google {
     const gemma = model.startsWith('gemma');
     const turns = [...history.map(({ role, content }) => ({ role: role === 'assistant' ? 'model' : 'user', parts: [{ text: content }] })),
       { role: 'user', parts: [{ text: message }] }];
-    if (gemma) turns[0] = { ...turns[0], parts: [{ text: `${GEMINI_SYSTEM_PROMPT}\n\n${turns[0].parts[0].text}` }] };
+    if (gemma) turns[0] = { ...turns[0], parts: [{ text: `${this.#config.systemPrompt}\n\n${turns[0].parts[0].text}` }] };
     const fail = (status, retryAfter = null) => ({ ok: false, status, retryAfter });
     try {
       const res = await this.#deps.fetch(`${GEMINI_BASE}${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: new Headers({ 'x-goog-api-key': this.#config.gemini.apiKey, 'content-type': 'application/json' }),
         body: JSON.stringify({
-          ...(!gemma && { systemInstruction: { parts: [{ text: GEMINI_SYSTEM_PROMPT }] } }),
+          ...(!gemma && { systemInstruction: { parts: [{ text: this.#config.systemPrompt }] } }),
           contents: turns,
           generationConfig: { maxOutputTokens: this.#config.maxTokens },
         }),

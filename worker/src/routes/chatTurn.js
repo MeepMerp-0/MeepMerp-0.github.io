@@ -7,7 +7,6 @@
 
 import { clientClosed } from '../http.js';
 import { signReply } from '../history.js';
-import { GROQ_SYSTEM_PROMPT } from '../knowledge.js';
 import { Groq } from '../providers/groq.js';
 import { WorkersAI } from '../providers/workersAI.js';
 import { Google } from '../providers/google.js';
@@ -40,7 +39,7 @@ export class ChatTurn {
     this.#ctx = ctx;
     this.#key = { ipKey: ctx.ipKey, sid: ctx.sid, turnId: ctx.turnId };
     this.#messages = [
-      { role: 'system', content: GROQ_SYSTEM_PROMPT },
+      { role: 'system', content: config.systemPrompt },
       ...ctx.history.map(({ role, content }) => ({ role, content })),
       { role: 'user', content: ctx.message },
     ];

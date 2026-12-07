@@ -15,8 +15,9 @@ export const REPLY_MAX_AGE_MS = DAY;
 export const cpLength = (s) => [...s].length;
 const clip = (s) => [...s].slice(0, CLIP_CP).join('');
 
+// Bump reply signatures at the brief cutover. Session-token signing is unchanged.
 const replyText = (mid, prevSig, ts, userContent, replyContent) =>
-  `aki-reply-v2\n${JSON.stringify([mid, prevSig, ts, userContent, clip(replyContent)])}`;
+  `aki-reply-v3\n${JSON.stringify([mid, prevSig, ts, userContent, clip(replyContent)])}`;
 
 export const signReply = (secret, mid, prevSig, ts, userContent, replyContent) =>
   hmac(secret, replyText(mid, prevSig, ts, userContent, replyContent));

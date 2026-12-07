@@ -3,6 +3,9 @@ main = "src/index.js"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["enable_request_signal"]
 
+[secrets]
+required = ["AKI_PUBLIC_BRIEF", "GROQ_API_KEY", "SESSION_HMAC_SECRET", "IP_HASH_SECRET", "TURNSTILE_SECRET"]
+
 [ai]
 binding = "AI"
 

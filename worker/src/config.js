@@ -1,6 +1,7 @@
 // The Worker's vars. A missing or invalid required var fails the whole config; Gemini and Gemma, the
 // Workers AI backup and voice are optional, and a missing or invalid var just turns that feature off.
 
+import { BRIEF_SECRET, buildSystemPrompt } from './knowledge.js';
 import { AI_BLOCKED, EEA_UK_CH, isCountry } from './regions.js';
 
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
@@ -77,6 +78,7 @@ export function readConfig(env, ai) {
   const versions = e.CONSENT_VERSION.split(',').map((v) => v.trim());
   return {
     ok: true,
+    systemPrompt: buildSystemPrompt(e[BRIEF_SECRET]),
     groqApiKey: e.GROQ_API_KEY.trim(),
     sessionSecret: e.SESSION_HMAC_SECRET.trim(),
     ipSecret: e.IP_HASH_SECRET.trim(),

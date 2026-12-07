@@ -13,7 +13,7 @@ export const AKI_FAQ = [
   {
     id: 'ai',
     label: 'What AI systems has Jason built?',
-    answer: `${aiProjects.map((p) => `${p.title}: ${p.desc}`).join(' ')} Some work is private and has no public demo.`,
+    answer: `${aiProjects.map((p) => `${p.title}: ${p.id === 'innercircle-operations' ? 'The work involves real estate operations software and AI-assisted workflows. Internal implementation details aren’t public.' : p.desc}`).join(' ')} Some work is private and has no public demo.`,
     links: [{ label: 'See the work', href: '#work' }],
   },
   {

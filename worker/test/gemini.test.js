@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle } from '../src/app.js';
 import { readConfig } from '../src/config.js';
-import { signReply, signatureOk, REPLY_MAX_AGE_MS } from '../src/history.js';
 import { filterHistory } from '../src/providers/google.js';
+import { signReply, signatureOk, REPLY_MAX_AGE_MS } from '../src/history.js';
 import { createLimiter, memoryStore, OPS } from '../src/limiter.js';
 import { EEA_UK_CH, AI_BLOCKED } from '../src/regions.js';
 import { nextPacificMidnight } from '../src/time.js';
-import { GEMINI_PACK, GEMINI_SYSTEM_PROMPT, GROQ_PACK, matchesContactPattern } from '../src/knowledge.js';
-import { ABOUT_STORY, AVAILABILITY } from '../../src/data/portfolioData.js';
+import { buildSystemPrompt } from '../src/knowledge.js';
+import { FACTS, FIXTURE_BRIEF } from './brief-fixture.js';
 
 const T0 = Date.UTC(2026, 9, 16, 19, 0, 0);
 const ORIGIN = 'https://meepmerp-0.github.io';
@@ -18,6 +18,7 @@ const SECRET = 's3cret';
 const CV = AKI_CONSENT_VERSION;
 const KEY = 'gem-key';
 const BASE_ENV = {
+  AKI_PUBLIC_BRIEF: FIXTURE_BRIEF,
   GROQ_API_KEY: 'gk', SESSION_HMAC_SECRET: SECRET, IP_HASH_SECRET: 'ipsecret', TURNSTILE_SECRET: 'ts', GROQ_MODEL: 'm',
   ALLOWED_ORIGINS: ORIGIN, TURNSTILE_HOSTNAMES: 'meepmerp-0.github.io', TURNSTILE_ACTIONS: 'aki_session',
   SITE_DAILY_CAP: '60', GROQ_SITE_PER_MIN: '4', GROQ_MAX_COMPLETION_TOKENS: '600', MAX_QUEUE_WAIT: '0', MAX_QUEUE_DEPTH: '4',
@@ -176,6 +177,7 @@ test('g:true from the US makes exactly one Google fetch and no Groq fetch; the r
   assert.equal(json.type, 'ai');
   assert.equal(json.provider, 'gemini');
   assert.equal(json.reply, 'From Gemini');
+  assert.deepEqual(promptFacts(app.googleBody().systemInstruction.parts[0].text), { facts: FACTS });
   assert.equal(app.googleCalls().length, 1);
   assert.equal(app.groqCalls().length, 0);
   assert.ok(await signatureOk(SECRET, json.sig, app.mid, '', json.ts, 'hi', 'From Gemini'));
@@ -510,7 +512,7 @@ test('Google call and limiter.end run as one waitUntil unit; a failing end keeps
 
 test('the history filter catches non-ASCII digits, slash or dash separators and fullwidth @ (V13, R5-14)', () => {
   const pair = (a) => [{ role: 'user', content: 'Contact?' }, { role: 'assistant', content: a }];
-  const leaks = ['+٩٧١ ٥٠ ٤٤٨ ٢٦٩٤', '+９７１ ５０ ４４８ ２６９４', '555/123/4567', '555–123–4567', 'john.doe＠example.com'];
+  const leaks = ['+1 202 555 0132', '+1 202 555 0132', '555/123/4567', '555–123–4567', 'john.doe＠example.com'];
   for (const a of leaks) assert.deepEqual(filterHistory(pair(a)), [], a);
   assert.equal(filterHistory(pair('Groq 2019 only')).length, 2);
 });
@@ -533,12 +535,12 @@ test('a forged history entry: the Gemini and Groq routes agree on chainPrev and 
 test('the history filter drops contact-data pairs, keeps others, and forwards the message unchanged (V13, R5-14)', async () => {
   const keep = { u: 'What stack does Jason use?', a: 'React and Node.' };
   const runs = [
-    [{ u: 'How can I reach Jason?', a: 'Call +971 50 448 2694' }, { u: 'And email?', a: 'jason.selerio@gmail.com' }],
-    [{ u: 'Where is Jason?', a: 'Jason is based in the UAE' }, { u: 'call +971504482694', a: 'Please use the Contact section.' }],
-    [{ u: 'I am sam.recruiter@example.org', a: 'Thanks.' }, { u: 'my number is (415) 555-0134', a: 'Noted.' }],
+    [{ u: 'How can I reach Jason?', a: 'Call +1 202 555 0132' }, { u: 'And email?', a: 'visitor@example.test' }],
+    [{ u: 'Where is Jason?', a: 'Jason is based in the UAE' }, { u: 'call +1 202 555 0132', a: 'Please use the Contact section.' }],
+    [{ u: 'I am visitor@example.test', a: 'Thanks.' }, { u: 'my number is (415) 555-0134', a: 'Noted.' }],
   ];
-  const secrets = ['+971 50 448 2694', 'jason.selerio@gmail.com', 'UAE', '+971504482694', 'sam.recruiter@example.org', '(415) 555-0134'];
-  const message = 'Mail me at visitor@example.com please';
+  const secrets = ['+1 202 555 0132', 'visitor@example.test', 'UAE', '+1 202 555 0132', 'visitor@example.test', '(415) 555-0134'];
+  const message = 'Mail me at current@example.test please';
   for (const run of runs) {
     const app = makeApp();
     const history = await chain(app, [keep, ...run]);
@@ -566,29 +568,13 @@ test('an expired history pair is dropped before the Google fetch', async () => {
   assert.ok(!JSON.stringify(app.googleBody().contents).includes('Old answer'));
 });
 
-test('the Gemini pack matches no CONTACT_PATTERNS entry (V10, R4-14)', () => {
-  assert.ok(!matchesContactPattern(GEMINI_PACK));
-  assert.ok(!matchesContactPattern(GEMINI_SYSTEM_PROMPT));
-});
+const promptFacts = (prompt) => JSON.parse(prompt.split('Approved portfolio facts (JSON):\n')[1]);
 
-test('Google gets the same CV roles and highlights without any work locations', () => {
-    const { experience } = JSON.parse(GEMINI_PACK);
-    const fullExperience = JSON.parse(GROQ_PACK).experience;
-    assert.deepEqual(experience, fullExperience.map(({ company, role, period, highlights }) => ({ company, role, period, highlights })));
-    for (const { location } of fullExperience) {
-        for (const place of location.split(', ')) {
-            assert.ok(matchesContactPattern(place));
-            assert.ok(!GEMINI_PACK.includes(place));
-            assert.deepEqual(filterHistory([{ role: 'user', content: 'Where did Jason work?' }, { role: 'assistant', content: place }]), []);
-        }
-    }
-});
-
-test('the Gemini pack follows the About story, minus location sentences', () => {
-  const { aboutStory } = JSON.parse(GEMINI_PACK);
-  assert.equal(aboutStory.length, ABOUT_STORY.length);
-  assert.ok(aboutStory.join(' ').includes(`full-time role as an ${AVAILABILITY.fullTime}`));
-  assert.ok(aboutStory[0].startsWith('I enjoy'));
+test('the approved fixture is used and extra fields or contact details are refused', () => {
+  assert.deepEqual(promptFacts(buildSystemPrompt(FIXTURE_BRIEF)), { facts: FACTS });
+  assert.equal(buildSystemPrompt(JSON.stringify({ facts: [{ ...FACTS[0], location: 'Hidden district' }] })), null);
+  assert.equal(buildSystemPrompt(JSON.stringify({ facts: [{ ...FACTS[0], summary: 'Contact ask@example.test' }] })), null);
+  assert.equal(buildSystemPrompt(JSON.stringify({ facts: [{ ...FACTS[0], summary: '界'.repeat(2000) }] })), null);
 });
 
 // --- Gemma tier and Workers AI backup ---
@@ -694,7 +680,10 @@ test('order: Gemini, then Groq, then Workers AI, then Gemma as the last resort',
   assert.ok(call.url.endsWith('/gemma-4-31b-it:generateContent'), call.url);
   const body = app.googleBody();
   assert.equal(body.systemInstruction, undefined);
-  assert.ok(body.contents[0].parts[0].text.startsWith(GEMINI_SYSTEM_PROMPT));
+  assert.ok(body.contents[0].parts[0].text.startsWith(buildSystemPrompt(FIXTURE_BRIEF)));
+  assert.deepEqual(promptFacts(JSON.parse(app.groqCalls()[0].init.body).messages[0].content), { facts: FACTS });
+  assert.deepEqual(promptFacts(app.aiCalls[0].input.messages[0].content), { facts: FACTS });
+  assert.deepEqual(promptFacts(body.contents[0].parts[0].text.split('\n\nwho is Jason?')[0]), { facts: FACTS });
   assert.ok(await signatureOk(SECRET, r.json.sig, app.mid, '', r.json.ts, 'who is Jason?', 'From Gemma'));
 });
 

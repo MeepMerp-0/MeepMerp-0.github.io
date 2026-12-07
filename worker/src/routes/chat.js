@@ -56,5 +56,6 @@ export async function chat(req) {
   if (prepared.response) return prepared.response;
   const { ctx } = prepared;
   if (AI_BLOCKED.includes(ctx.country)) return req.respond({ type: 'faq', turnId: ctx.turnId, reason: 'region' });
+  if (!req.config.systemPrompt) return req.respond({ type: 'provider_unavailable', reason: 'misconfigured', turnId: ctx.turnId });
   return new ChatTurn(req, ctx).run();
 }
